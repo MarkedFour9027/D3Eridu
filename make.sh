@@ -1,0 +1,1 @@
+cmake --build build && rm "/home/mk4dot/SteamGames/Doom 3/dhewm3"; rm "/home/mk4dot/SteamGames/Doom 3/base.so"; mv ./build/dhewm3 "/home/mk4dot/SteamGames/Doom 3/"; mv ./build/base.so "/home/mk4dot/SteamGames/Doom 3/";

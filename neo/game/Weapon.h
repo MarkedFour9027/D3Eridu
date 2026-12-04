@@ -117,6 +117,7 @@ public:
 	bool					CanDrop( void ) const;
 	void					WeaponStolen( void );
 
+
 	// Script state management
 	virtual idThread *		ConstructScriptObject( void );
 	virtual void			DeconstructScriptObject( void );
@@ -142,6 +143,7 @@ public:
 	int						AmmoInClip( void ) const;
 	void					ResetAmmoClip( void );
 	int						ClipSize( void ) const;
+	int						ClipSizePartial(void) const;
 	int						LowAmmo( void ) const;
 	int						AmmoRequired( void ) const;
 
@@ -252,6 +254,7 @@ private:
 	ammo_t					ammoType;
 	int						ammoRequired;		// amount of ammo to use each shot.  0 means weapon doesn't need ammo.
 	int						clipSize;			// 0 means no reload
+	int						clipSizePartial;
 	int						ammoClip;
 	int						lowAmmo;			// if ammo in clip hits this threshold, snd_
 	bool					powerAmmo;			// true if the clip reduction is a factor of the power setting when
@@ -328,10 +331,12 @@ private:
 	void					Event_WeaponLowering( void );
 	void					Event_UseAmmo( int amount );
 	void					Event_AddToClip( int amount );
+	void					Event_AddToClipPartial( int amount );
 	void					Event_AmmoInClip( void );
 	void					Event_AmmoAvailable( void );
 	void					Event_TotalAmmoCount( void );
 	void					Event_ClipSize( void );
+	void					Event_ClipSizePartial( void );
 	void					Event_PlayAnim( int channel, const char *animname );
 	void					Event_PlayCycle( int channel, const char *animname );
 	void					Event_AnimDone( int channel, int blendFrames );
@@ -353,6 +358,8 @@ private:
 	void					Event_NetReload( void );
 	void					Event_IsInvisible( void );
 	void					Event_NetEndReload( void );
+	void					Event_AimDownSight( void);
+	void					Event_LinearBlend( float index, float weight );
 };
 
 ID_INLINE bool idWeapon::IsLinked( void ) {

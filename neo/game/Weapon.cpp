@@ -26,6 +26,7 @@ If you have questions concerning this license or the applicable additional terms
 ===========================================================================
 */
 
+#include "anim/Anim.h"
 #include "sys/platform.h"
 #include "framework/DeclEntityDef.h"
 #include "framework/DeclSkin.h"
@@ -57,10 +58,12 @@ const idEventDef EV_Weapon_Next( "nextWeapon" );
 const idEventDef EV_Weapon_State( "weaponState", "sd" );
 const idEventDef EV_Weapon_UseAmmo( "useAmmo", "d" );
 const idEventDef EV_Weapon_AddToClip( "addToClip", "d" );
+const idEventDef EV_Weapon_AddToClipPartial( "addToClipPartial", "d");
 const idEventDef EV_Weapon_AmmoInClip( "ammoInClip", NULL, 'f' );
 const idEventDef EV_Weapon_AmmoAvailable( "ammoAvailable", NULL, 'f' );
 const idEventDef EV_Weapon_TotalAmmoCount( "totalAmmoCount", NULL, 'f' );
 const idEventDef EV_Weapon_ClipSize( "clipSize", NULL, 'f' );
+const idEventDef EV_Weapon_ClipSizePartial( "clipSizePartial", NULL, 'f');
 const idEventDef EV_Weapon_WeaponOutOfAmmo( "weaponOutOfAmmo" );
 const idEventDef EV_Weapon_WeaponReady( "weaponReady" );
 const idEventDef EV_Weapon_WeaponReloading( "weaponReloading" );
@@ -78,6 +81,8 @@ const idEventDef EV_Weapon_AutoReload( "autoReload", NULL, 'f' );
 const idEventDef EV_Weapon_NetReload( "netReload" );
 const idEventDef EV_Weapon_IsInvisible( "isInvisible", NULL, 'f' );
 const idEventDef EV_Weapon_NetEndReload( "netEndReload" );
+const idEventDef EV_Weapon_AimDownSight( "aimDownSight", NULL, 'f');
+const idEventDef EV_Weapon_LinearBlend( "linearBlend", "ff");
 
 //
 // class def
@@ -94,10 +99,12 @@ CLASS_DECLARATION( idAnimatedEntity, idWeapon )
 	EVENT( EV_Weapon_WeaponLowering,			idWeapon::Event_WeaponLowering )
 	EVENT( EV_Weapon_UseAmmo,					idWeapon::Event_UseAmmo )
 	EVENT( EV_Weapon_AddToClip,					idWeapon::Event_AddToClip )
+	EVENT( EV_Weapon_AddToClipPartial,			idWeapon::Event_AddToClipPartial )
 	EVENT( EV_Weapon_AmmoInClip,				idWeapon::Event_AmmoInClip )
 	EVENT( EV_Weapon_AmmoAvailable,				idWeapon::Event_AmmoAvailable )
 	EVENT( EV_Weapon_TotalAmmoCount,			idWeapon::Event_TotalAmmoCount )
 	EVENT( EV_Weapon_ClipSize,					idWeapon::Event_ClipSize )
+	EVENT( EV_Weapon_ClipSizePartial,			idWeapon::Event_ClipSizePartial )
 	EVENT( AI_PlayAnim,							idWeapon::Event_PlayAnim )
 	EVENT( AI_PlayCycle,						idWeapon::Event_PlayCycle )
 	EVENT( AI_SetBlendFrames,					idWeapon::Event_SetBlendFrames )
@@ -119,6 +126,8 @@ CLASS_DECLARATION( idAnimatedEntity, idWeapon )
 	EVENT( EV_Weapon_NetReload,					idWeapon::Event_NetReload )
 	EVENT( EV_Weapon_IsInvisible,				idWeapon::Event_IsInvisible )
 	EVENT( EV_Weapon_NetEndReload,				idWeapon::Event_NetEndReload )
+	EVENT( EV_Weapon_AimDownSight,				idWeapon::Event_AimDownSight )
+	EVENT( EV_Weapon_LinearBlend,				idWeapon::Event_LinearBlend )
 END_CLASS
 
 /***********************************************************************
@@ -802,6 +811,7 @@ void idWeapon::GetWeaponDef( const char *objectname, int ammoinclip ) {
 	ammoType			= GetAmmoNumForName( weaponDef->dict.GetString( "ammoType" ) );
 	ammoRequired		= weaponDef->dict.GetInt( "ammoRequired" );
 	clipSize			= weaponDef->dict.GetInt( "clipSize" );
+	clipSizePartial		= weaponDef->dict.GetInt( "clipSizePartial" );
 	lowAmmo				= weaponDef->dict.GetInt( "lowAmmo" );
 
 	icon				= weaponDef->dict.GetString( "icon" );
@@ -2254,6 +2264,9 @@ int	idWeapon::ClipSize( void ) const {
 	return clipSize;
 }
 
+int idWeapon::ClipSizePartial(void)const{
+	return clipSizePartial;
+}
 /*
 ================
 idWeapon::LowAmmo
@@ -2480,6 +2493,24 @@ void idWeapon::Event_WeaponLowering( void ) {
 	owner->WeaponLoweringCallback();
 }
 
+//Linear Animation Blend
+void idWeapon::Event_LinearBlend(float index, float weight)
+{
+	idAnimBlend *blend = animator.CurrentAnim(ANIMCHANNEL_ALL);
+	if(blend) blend->SetSyncedAnimWeight((int) index, weight);
+}
+
+//Aim Down Sight
+void idWeapon::Event_AimDownSight( void )
+{
+	if(!owner)
+	{
+		idThread::ReturnFloat(0.0f);
+		return;
+	}
+	idThread::ReturnFloat((owner->usercmd.buttons & BUTTON_ZOOM) ? 1.0f : 0.0f );
+}
+
 /*
 ===============
 idWeapon::Event_UseAmmo
@@ -2515,13 +2546,29 @@ void idWeapon::Event_AddToClip( int amount ) {
 	if ( ammoClip > clipSize ) {
 		ammoClip = clipSize;
 	}
-
 	ammoAvail = owner->inventory.HasAmmo( ammoType, ammoRequired );
 	if ( ammoClip > ammoAvail ) {
 		ammoClip = ammoAvail;
 	}
 }
 
+//Partial Reload for Closed Bolt Weapon
+void idWeapon::Event_AddToClipPartial( int amount ) {
+	int ammoAvail;
+
+	if ( gameLocal.isClient ) {
+		return;
+	}
+
+	ammoClip += amount;
+	if ( ammoClip > clipSizePartial ) {
+		ammoClip = clipSizePartial;
+	}
+	ammoAvail = owner->inventory.HasAmmo( ammoType, ammoRequired );
+	if ( ammoClip > ammoAvail ) {
+		ammoClip = ammoAvail;
+	}
+}
 /*
 ===============
 idWeapon::Event_AmmoInClip
@@ -2561,6 +2608,9 @@ void idWeapon::Event_ClipSize( void ) {
 	idThread::ReturnFloat( clipSize );
 }
 
+void idWeapon::Event_ClipSizePartial(void){
+	idThread::ReturnFloat(clipSizePartial);
+}
 /*
 ===============
 idWeapon::Event_AutoReload
