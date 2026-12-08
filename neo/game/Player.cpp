@@ -26,11 +26,14 @@ If you have questions concerning this license or the applicable additional terms
 ===========================================================================
 */
 
+#include "Game_local.h"
+#include "idlib/math/Math.h"
 #include "sys/platform.h"
 #include "idlib/LangDict.h"
 #include "framework/async/NetworkSystem.h"
 #include "framework/DeclEntityDef.h"
 #include "renderer/RenderSystem.h"
+#include "framework/UsercmdGen.h"
 
 #include "gamesys/SysCvar.h"
 #include "script/Script_Thread.h"
@@ -2751,7 +2754,12 @@ void idPlayer::UpdateConditions( void ) {
 		AI_STRAFE_RIGHT	= false;
 	}
 
-	AI_RUN			= ( usercmd.buttons & BUTTON_RUN ) && ( ( !pm_stamina.GetFloat() ) || ( stamina > pm_staminathreshold.GetFloat() ) );
+	AI_RUN			= (!AI_ATTACK_HELD) &&
+	( usercmd.buttons & BUTTON_RUN )
+	&& ( ( !pm_stamina.GetFloat() )
+	|| ( stamina > pm_staminathreshold.GetFloat() )
+
+	);
 	AI_DEAD			= ( health <= 0 );
 }
 
@@ -5711,25 +5719,56 @@ void idPlayer::AdjustSpeed( void ) {
 	if ( spectating ) {
 		speed = pm_spectatespeed.GetFloat();
 		bobFrac = 0.0f;
-	} else if ( noclip ) {
+	}
+	else if ( noclip ) {
 		speed = pm_noclipspeed.GetFloat();
 		bobFrac = 0.0f;
-	} else if ( !physicsObj.OnLadder() && ( usercmd.buttons & BUTTON_RUN ) && ( usercmd.forwardmove || usercmd.rightmove ) && ( usercmd.upmove >= 0 ) ) {
-		if ( !gameLocal.isMultiplayer && !physicsObj.IsCrouching() && !PowerUpActive( ADRENALINE ) ) {
-			stamina -= MS2SEC( gameLocal.msec );
-		}
-		if ( stamina < 0 ) {
-			stamina = 0;
-		}
-		if ( ( !pm_stamina.GetFloat() ) || ( stamina > pm_staminathreshold.GetFloat() ) ) {
-			bobFrac = 1.0f;
-		} else if ( pm_staminathreshold.GetFloat() <= 0.0001f ) {
-			bobFrac = 0.0f;
-		} else {
-			bobFrac = stamina / pm_staminathreshold.GetFloat();
-		}
+	}
+	else if ( !physicsObj.OnLadder() && ( usercmd.buttons & BUTTON_RUN ) && ( usercmd.forwardmove || usercmd.rightmove ) && ( usercmd.upmove >= 0 ) )
+	{
+		if(!AI_ATTACK_HELD || AI_RELOAD)
+		{
+			if ( !gameLocal.isMultiplayer && !physicsObj.IsCrouching() && !PowerUpActive( ADRENALINE ) )
+			{
+				stamina -= MS2SEC( gameLocal.msec );
+			}
+			if ( stamina < 0 )
+			{
+				stamina = 0;
+			}
+			if ( ( !pm_stamina.GetFloat() ) || ( stamina > pm_staminathreshold.GetFloat() ) )
+			{
+				bobFrac = 1.0f;
+			}
+			else if ( pm_staminathreshold.GetFloat() <= 0.0001f )
+			{
+				bobFrac = 0.0f;
+			}
+			else
+			{
+				bobFrac = stamina / pm_staminathreshold.GetFloat();
+			}
 		speed = pm_walkspeed.GetFloat() * ( 1.0f - bobFrac ) + pm_runspeed.GetFloat() * bobFrac;
-	} else {
+		}
+		else
+		{
+			rate = pm_staminarate.GetFloat();
+
+			// increase 25% faster when not moving
+			if ( ( usercmd.forwardmove == 0 ) && ( usercmd.rightmove == 0 ) && ( !physicsObj.OnLadder() || ( usercmd.upmove == 0 ) ) ) {
+				rate *= 1.25f;
+			}
+
+			stamina += rate * MS2SEC( gameLocal.msec );
+			if ( stamina > pm_stamina.GetFloat() ) {
+				stamina = pm_stamina.GetFloat();
+			}
+			speed = pm_walkspeed.GetFloat();
+			bobFrac = 0.0f;
+		}
+	}
+	else
+	{
 		rate = pm_staminarate.GetFloat();
 
 		// increase 25% faster when not moving
@@ -7120,6 +7159,7 @@ void idPlayer::CalculateViewWeaponPos( idVec3 &origin, idMat3 &axis ) {
 	idVec3	gunOfs = GunAcceleratingOffset();
 	origin = viewOrigin + ( gunpos + gunOfs ) * viewAxis;
 
+
 	// on odd legs, invert some angles
 	if ( bobCycle & 128 ) {
 		scale = -xyspeed;
@@ -7127,10 +7167,50 @@ void idPlayer::CalculateViewWeaponPos( idVec3 &origin, idMat3 &axis ) {
 		scale = xyspeed;
 	}
 
+	if(usercmd.buttons & BUTTON_ZOOM)
+	{
+		angles.roll		= scale * bobfracsin * 0.001f;
+		//angles.yaw		= scale * bobfracsin * -0.008f;
+		//angles.yaw = scale * cos(MS2SEC(gameLocal.time) * 9.0f) * 0.01f;
+		//angles.pitch	= xyspeed * bobfracsin * 0.005f;
+
+		float targetBob = xyspeed > 5.0f ? 1.0f : 0.0f;
+		float blendSpeed = 8.0f;
+
+		//float bobTime = MS2SEC(gameLocal.time);
+
+		bobSmooth += (targetBob -bobSmooth) * idMath::ClampFloat(0.0f,1.0f ,MS2SEC(gameLocal.msec) * blendSpeed );
+
+		float gunBobX = xyspeed * bobSmooth * sin(MS2SEC(gameLocal.time) * 8.0f) * 0.0008f;
+		float gunBobZ = xyspeed * bobSmooth * cos(MS2SEC(gameLocal.time) * 12.0f) * 0.0009f;
+
+		origin += viewAxis[1] * gunBobX;
+		origin += viewAxis[2] * gunBobZ;
+
+	}
+	else
+	{
+		angles.roll		= scale * bobfracsin * 0.005f;
+		angles.yaw		= scale * bobfracsin * -0.012f;
+		//angles.yaw = scale * cos(MS2SEC(gameLocal.time) * 9.0f) * 0.01f;
+		angles.pitch	= xyspeed * bobfracsin * 0.001f;
+
+		float targetBob = xyspeed > 5.0f ? 1.0f : 0.0f;
+		float blendSpeed = 8.0f;
+
+		//float bobTime = MS2SEC(gameLocal.time);
+
+		bobSmooth += (targetBob -bobSmooth) * idMath::ClampFloat(0.0f,1.0f ,MS2SEC(gameLocal.msec) * blendSpeed );
+
+		float gunBobX = xyspeed * bobSmooth * sin(MS2SEC(gameLocal.time) * 8.0f) * 0.002f;
+		float gunBobZ = xyspeed * bobSmooth * cos(MS2SEC(gameLocal.time) * 12.0f) * 0.0013f;
+
+		origin += viewAxis[1] * gunBobX;
+		origin += viewAxis[2] * gunBobZ;
+
+	}
+
 	// gun angles from bobbing
-	angles.roll		= scale * bobfracsin * 0.005f;
-	angles.yaw		= scale * bobfracsin * 0.01f;
-	angles.pitch	= xyspeed * bobfracsin * 0.005f;
 
 	// gun angles from turning
 	if ( gameLocal.isMultiplayer ) {
@@ -7154,10 +7234,17 @@ void idPlayer::CalculateViewWeaponPos( idVec3 &origin, idMat3 &axis ) {
 	// speed sensitive idle drift
 	scale = xyspeed + 40.0f;
 	fracsin = scale * sin( MS2SEC( gameLocal.time ) ) * 0.01f;
+	if(usercmd.buttons & BUTTON_ZOOM)
+	{
+		angles.roll += fracsin;
+		angles.pitch = 0.0f;
+	}
+	else
+	{
 	angles.roll		+= fracsin;
 	angles.yaw		+= fracsin;
 	angles.pitch	+= fracsin;
-
+	}
 	axis = angles.ToMat3() * viewAxis;
 }
 

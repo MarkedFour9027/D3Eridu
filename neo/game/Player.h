@@ -537,6 +537,7 @@ private:
 	float					bobFrac;
 	float					bobfracsin;
 	int						bobCycle;			// for view bobbing and footstep generation
+	float 					bobSmooth;
 	float					xyspeed;
 	int						stepUpTime;
 	float					stepUpDelta;
